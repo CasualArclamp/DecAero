@@ -84,6 +84,8 @@ written in Rust. Receive only.
 - An SDR++ server, tuned from here, with the server's own controls for its
   radio (sample rate, gain, bias-T) shown under the top bar. Or plain I/Q
   over TCP or UDP.
+- A DecSAT server (`decsat://HOST`): its radio, with gain sliders and a
+  password.
 - A radio directly: HackRF, Airspy / HydraSDR, ADALM-PLUTO, SDRplay, Fobos,
   RTL-SDR or USRP, with gain controls and bias-T (off unless you turn it on).
 
@@ -122,8 +124,8 @@ installing from that source.
   On the band two fingers pinch to zoom; one finger moves the view, draws a
   new decoder or tunes, as the buttons at its foot say.
 - **Input** starts a radio on the USB socket (an RTL-SDR, V3 and V4 among
-  them, or an Airspy / HydraSDR, on an OTG lead), connects to an SDR++ server
-  or a plain I/Q stream, or opens a recording. Android asks before the app may
+  them, or an Airspy / HydraSDR, on an OTG lead), connects to an SDR++ server,
+  a DecSAT server or a plain I/Q stream, or opens a recording. Android asks before the app may
   use a radio. Receive only; the bias tee is off unless ticked.
 - Settings, the aircraft database, call recordings and I/Q recordings are in
   `Android/data/com.casualarclamp.decaero/files` on the phone's storage.

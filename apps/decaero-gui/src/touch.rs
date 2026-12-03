@@ -69,6 +69,7 @@ pub enum Target {
     Centre,
     NetUrl,
     NetRate,
+    NetPassword,
     JsonUdp,
     Sbs,
     Station,
@@ -111,6 +112,7 @@ impl Keypad {
             Target::Centre => "Centre frequency, MHz",
             Target::NetUrl => "Network input",
             Target::NetRate => "Sample rate, kS/s",
+            Target::NetPassword => "Server password",
             Target::JsonUdp => "ACARS as JSON over UDP: host:port",
             Target::Sbs => "ADS-C as SBS: listen:PORT or host:port",
             Target::Station => "Station name",
@@ -197,6 +199,7 @@ impl App {
             Target::Centre => self.center_text.clone(),
             Target::NetUrl => self.net_url.clone(),
             Target::NetRate => self.net_rate_text.clone(),
+            Target::NetPassword => self.net_password.clone(),
             Target::JsonUdp => self.feeds_edit.json_udp.clone(),
             Target::Sbs => self.feeds_edit.sbs.clone(),
             Target::Station => self.feeds_edit.station.clone(),
@@ -214,6 +217,7 @@ impl App {
             }
             Target::NetUrl => self.net_url = text,
             Target::NetRate => self.net_rate_text = text,
+            Target::NetPassword => self.net_password = text,
             Target::JsonUdp => self.feeds_edit.json_udp = text,
             Target::Sbs => self.feeds_edit.sbs = text,
             Target::Station => self.feeds_edit.station = text,
@@ -640,8 +644,21 @@ impl App {
             self.ask(Target::NetUrl);
         }
         ui.horizontal(|ui| {
-            if self.net_url.trim().starts_with("sdrpp://") {
+            if self.net_url.trim().starts_with("decsat://") {
                 ui.checkbox(&mut self.net_eight_bit, "8 bit");
+                if field(ui, &self.net_rate_text, "kS/s", 90.0) {
+                    self.ask(Target::NetRate);
+                }
+                note(ui, "kS/s");
+                let shown = if self.net_password.is_empty() {
+                    String::new()
+                } else {
+                    "••••".to_string()
+                };
+                if field(ui, &shown, "password", 110.0) {
+                    self.ask(Target::NetPassword);
+                }
+            } else if self.net_url.trim().starts_with("sdrpp://") {
             } else {
                 if field(ui, &self.net_rate_text, "kS/s", 90.0) {
                     self.ask(Target::NetRate);
@@ -886,7 +903,15 @@ impl App {
                     if pad.target == Target::NetUrl {
                         row(
                             ui,
-                            &["sdrpp://", "tcp://", "udp://", "listen://", "/", "_"],
+                            &[
+                                "sdrpp://",
+                                "decsat://",
+                                "tcp://",
+                                "udp://",
+                                "listen://",
+                                "/",
+                                "_",
+                            ],
                             &mut pad.text,
                         );
                     } else {

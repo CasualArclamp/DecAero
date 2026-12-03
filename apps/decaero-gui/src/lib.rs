@@ -10,7 +10,7 @@
 //! On Android the same code is started by `apps/decaero-android`, which hands
 //! over what a phone does differently in a [`Platform`].
 //!
-//! `decaero-gui [--no-follow] [--noisy-osc] [--touch [--panel chan|log|planes|calls|input|more] [--keys]] [--size WxH] [FILE.wav | --net URL [--rate HZ] [--iq int8|uint8|int16|float32] | --radio hackrf|airspy|pluto|sdrplay|fobos|rtl|uhd [--rate HZ] [--bias-tee]] [--center MHZ] [--fast] [--screenshot OUT.png --after SECS [--step SECS:HZ] [--record-iq OUT.wav]] [--select HZ] [--view LO_HZ:HI_HZ] [--follow-range LO_HZ:HI_HZ] [--add HZ:WIDTH] [--out-dir DIR] [--activity FILE] [--prefs FILE | --no-prefs]`
+//! `decaero-gui [--no-follow] [--noisy-osc] [--touch [--panel chan|log|planes|calls|input|more] [--keys]] [--size WxH] [FILE.wav | --net URL [--rate HZ] [--iq int8|uint8|int16|float32] [--password PW] | --radio hackrf|airspy|pluto|sdrplay|fobos|rtl|uhd [--rate HZ] [--bias-tee]] [--center MHZ] [--fast] [--screenshot OUT.png --after SECS [--step SECS:HZ] [--record-iq OUT.wav]] [--select HZ] [--view LO_HZ:HI_HZ] [--follow-range LO_HZ:HI_HZ] [--add HZ:WIDTH] [--out-dir DIR] [--activity FILE] [--prefs FILE | --no-prefs]`
 
 mod acarslog;
 mod activity;
@@ -169,6 +169,9 @@ struct App {
     net_rate_text: String,
     net_format: net::Format,
     net_eight_bit: bool,
+    /// A DecSAT server's password: from `--password` or DECSAT_PASSWORD,
+    /// or typed; never saved.
+    net_password: String,
     connecting: Option<std::sync::mpsc::Receiver<Opened>>,
     /// The radios this build drives, which one is picked, its rate and gains.
     radios: Vec<decaero_radio::RadioInfo>,
@@ -375,6 +378,27 @@ impl App {
             .map(|k| k * 1e3)
             .unwrap_or(0.0);
         let format = self.net_format;
+        if url.starts_with("decsat://") {
+            // A DecSAT server: its radio is started at the wanted rate (or
+            // the next one up), on this centre frequency.
+            let options = decaero_engine::decsat::DecsatOptions {
+                center_hz: self.center_hz(),
+                rate,
+                bits: if self.net_eight_bit { 8 } else { 16 },
+                password: Some(self.net_password.clone()).filter(|p| !p.is_empty()),
+                ..Default::default()
+            };
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let opened = decaero_engine::decsat::open(&url, &options)
+                    .map(|s| (Box::new(s) as Box<dyn Source>, None))
+                    .map_err(|e| format!("{url}: {e}"));
+                let _ = tx.send(opened);
+            });
+            self.connecting = Some(rx);
+            self.error = None;
+            return;
+        }
         if !url.starts_with("sdrpp://") && rate <= 0.0 {
             self.error = Some("give the sample rate in kS/s for a plain stream".into());
             return;
@@ -869,8 +893,14 @@ impl App {
             }
             ui.separator();
             ui.add(egui::TextEdit::singleline(&mut self.net_url).desired_width(170.0).hint_text("sdrpp://host:5259"))
-                .on_hover_text("sdrpp://HOST[:5259] for an SDR++ server; tcp://HOST:PORT, listen://ADDR:PORT or udp://ADDR:PORT for plain I/Q");
-            if self.net_url.trim().starts_with("sdrpp://") {
+                .on_hover_text("sdrpp://HOST[:5259] for an SDR++ server; decsat://HOST[:5262][?radio=KEY] for a DecSAT server; tcp://HOST:PORT, listen://ADDR:PORT or udp://ADDR:PORT for plain I/Q");
+            if self.net_url.trim().starts_with("decsat://") {
+                ui.checkbox(&mut self.net_eight_bit, "8 bit").on_hover_text("Half the traffic; 16 bits if not ticked");
+                ui.add(egui::TextEdit::singleline(&mut self.net_rate_text).desired_width(46.0))
+                    .on_hover_text("sample rate wanted, kS/s: the radio's next rate up is used");
+                ui.add(egui::TextEdit::singleline(&mut self.net_password).password(true).desired_width(70.0).hint_text("password"))
+                    .on_hover_text("The server's password, if it has one. It is not saved.");
+            } else if self.net_url.trim().starts_with("sdrpp://") {
                 ui.checkbox(&mut self.net_eight_bit, "8 bit").on_hover_text("Half the traffic; each block is scaled to its peak");
             } else {
                 ui.add(egui::TextEdit::singleline(&mut self.net_rate_text).desired_width(46.0)).on_hover_text("sample rate, kS/s");
@@ -2428,6 +2458,7 @@ pub fn run(args: Vec<String>, mut platform: Platform) -> eframe::Result {
     let mut out_dir = None;
     let mut aircraft_db = None;
     let mut net_url = None;
+    let mut password_arg: Option<String> = None;
     let mut radio_key: Option<String> = None;
     let mut rate_given = false;
     let mut bias_arg = false;
@@ -2488,6 +2519,7 @@ pub fn run(args: Vec<String>, mut platform: Platform) -> eframe::Result {
             "--no-prefs" => no_prefs = true,
             "--activity" => activity_arg = args.next().map(PathBuf::from),
             "--net" => net_url = args.next(),
+            "--password" => password_arg = args.next(),
             "--rate" => {
                 net_rate = args.next().and_then(|v| v.parse().ok()).unwrap_or(net_rate);
                 rate_given = true;
@@ -2594,6 +2626,10 @@ pub fn run(args: Vec<String>, mut platform: Platform) -> eframe::Result {
                 net_rate_text: format!("{}", net_rate / 1e3),
                 net_format,
                 net_eight_bit: false,
+                net_password: password_arg
+                    .clone()
+                    .or_else(|| std::env::var("DECSAT_PASSWORD").ok())
+                    .unwrap_or_default(),
                 connecting: None,
                 radios: decaero_radio::list(),
                 radio_pick: 0,

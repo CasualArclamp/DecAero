@@ -16,6 +16,12 @@ num-complex.workspace = true
 rustfft.workspace = true
 # zstd for the SDR++ server link, in pure Rust (no C build).
 ruzstd = "0.8"
+# The DecSAT server link: postcard messages and the password handshake.
+serde = { version = "1", features = ["derive"] }
+postcard = { version = "1", default-features = false, features = ["use-std"] }
+hmac = "0.12"
+sha2 = "0.10"
+getrandom = "0.3"
 
 [lints]
 workspace = true
