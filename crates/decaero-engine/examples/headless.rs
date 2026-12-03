@@ -48,11 +48,25 @@ fn main() {
             .find(|w| w[0] == "--iq")
             .and_then(|w| decaero_engine::net::Format::parse(&w[1]))
             .unwrap_or(decaero_engine::net::Format::I16);
-        let options = decaero_engine::net::SdrppOptions {
-            center_hz,
-            ..Default::default()
-        };
-        Box::new(decaero_engine::net::open(path, rate, format, options).expect("connect"))
+        if path.starts_with("decsat://") {
+            // A DecSAT server: the password from `--password` or DECSAT_PASSWORD.
+            let options = decaero_engine::decsat::DecsatOptions {
+                center_hz,
+                rate,
+                bits: 8,
+                password: Some(value("--password"))
+                    .filter(|p| !p.is_empty())
+                    .or_else(|| std::env::var("DECSAT_PASSWORD").ok()),
+                ..Default::default()
+            };
+            Box::new(decaero_engine::decsat::open(path, &options).expect("connect"))
+        } else {
+            let options = decaero_engine::net::SdrppOptions {
+                center_hz,
+                ..Default::default()
+            };
+            Box::new(decaero_engine::net::open(path, rate, format, options).expect("connect"))
+        }
     } else {
         Box::new(FileSource::open(std::path::Path::new(path), repeat).expect("open the recording"))
     };

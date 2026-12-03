@@ -226,6 +226,34 @@ channel the unit is 19 octets and laid out otherwise: not read there.
    and layout steps and pop-ups are left out
    (`--example sdrpp_menu -- sdrpp://HOST:PORT [--set ID VALUE]` prints it).
 
+   A DecSAT server (`decaero-engine/src/decsat.rs`, 2026-12-03):
+   `decsat://HOST[:5262][?radio=KEY&bits=N&bias=on]`. DecAero uses the
+   server's "dumb" mode: the server reads its radio and sends packed I/Q,
+   and DecAero's engine does all the work. The protocol is DecSAT's
+   (`docs/REMOTE.md` in DecSAT, protocol 4). DecAero has its own small copy
+   of the client, so it does not pull in DecSAT's engine:
+
+   - The control messages are postcard enums. DecAero writes out only the
+     variants it uses. Placeholder variants keep the numbers of the others.
+     A unit test checks the numbers. If DecSAT changes `PROTO`, the server
+     refuses DecAero with a message that says so.
+   - The password is the HMAC-SHA-256 challenge, from the GUI's password
+     box, `--password` or `DECSAT_PASSWORD`. It is not saved in the prefs.
+   - The radio is `radio=KEY`, or the first that covers the centre. The
+     rate is the radio's lowest rate at or above the rate box (kS/s).
+     "8 bit" asks for 8 bits a component, else 16; `bits=` overrides.
+   - The radio's gains show as sliders in the menu row; a change goes back
+     as `Gain`. The centre box retunes the radio (`Tune`).
+   - The bias tee is off unless the URL has `bias=on`.
+   - A shared server sends no I/Q, so DecAero refuses it.
+
+   Checked 2026-12-03 against `decsat-server` v1.18.0 built with no radio
+   drivers, with `IQ/areo.wav` as a raw `.cs8` capture (`--file`) and a
+   password. Headless and the GUI: all 17 P 600 and P 1200 carriers locked
+   with every CRC good, also at 4 bits; a wrong password is refused. Not yet
+   tried: a real radio on the server, retuning, gain changes, a link over a
+   network.
+
 10. The same radios as DecSAT (`decaero-radio`): HackRF, Airspy, ADALM-PLUTO,
     SDRplay, Fobos, RTL-SDR and UHD through DecSAT's own drivers (`decsat-io`
     as a git dependency pinned to v1.10.0), receive only, bias tee never

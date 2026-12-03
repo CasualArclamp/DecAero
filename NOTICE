@@ -33,7 +33,9 @@ certain voice decoding algorithms could be implemented. Executables built from
 it may be covered by patents; check before compiling or using it.
 
 DecSAT (https://github.com/CasualArclamp/DecSAT), GPL-3.0-or-later: the look,
-the waterfall and the DSP building blocks.
+the waterfall and the DSP building blocks. The DecSAT server client in
+crates/decaero-engine/src/decsat.rs follows DecSAT's remote protocol
+(docs/REMOTE.md and crates/decsat-remote).
 
 rtl-sdr-rs (https://github.com/ccostes/rtl-sdr-rs), MPL-2.0: the RTL-SDR
 driver on Android and Linux. A copy with a small change for Android is in

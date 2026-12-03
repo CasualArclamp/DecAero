@@ -10,6 +10,7 @@
 
 pub mod channel;
 mod corr;
+pub mod decsat;
 pub mod feed;
 pub mod iqrec;
 pub mod net;
