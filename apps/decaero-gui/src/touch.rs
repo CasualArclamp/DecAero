@@ -650,7 +650,11 @@ impl App {
                     self.ask(Target::NetRate);
                 }
                 note(ui, "kS/s");
-                let shown = if self.net_password.is_empty() { String::new() } else { "••••".to_string() };
+                let shown = if self.net_password.is_empty() {
+                    String::new()
+                } else {
+                    "••••".to_string()
+                };
                 if field(ui, &shown, "password", 110.0) {
                     self.ask(Target::NetPassword);
                 }
@@ -899,7 +903,15 @@ impl App {
                     if pad.target == Target::NetUrl {
                         row(
                             ui,
-                            &["sdrpp://", "decsat://", "tcp://", "udp://", "listen://", "/", "_"],
+                            &[
+                                "sdrpp://",
+                                "decsat://",
+                                "tcp://",
+                                "udp://",
+                                "listen://",
+                                "/",
+                                "_",
+                            ],
                             &mut pad.text,
                         );
                     } else {

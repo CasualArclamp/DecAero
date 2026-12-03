@@ -474,10 +474,12 @@ fn request(radios: &[RadioInfo], o: &DecsatOptions) -> Result<(RadioInfo, RadioR
     };
     let covers = |r: &RadioInfo| o.center_hz <= 0.0 || (r.min_hz..=r.max_hz).contains(&o.center_hz);
     let radio = match &o.radio {
-        Some(key) => radios
-            .iter()
-            .find(|r| r.key == *key)
-            .ok_or_else(|| bad(format!("the server has no radio {key} (it has: {})", names())))?,
+        Some(key) => radios.iter().find(|r| r.key == *key).ok_or_else(|| {
+            bad(format!(
+                "the server has no radio {key} (it has: {})",
+                names()
+            ))
+        })?,
         None => radios
             .iter()
             .find(|r| covers(r))
@@ -628,8 +630,7 @@ pub fn open(url: &str, options: &DecsatOptions) -> Result<DecsatSource> {
             .name("decsat-ping".into())
             .spawn(move || {
                 let mut t = 0;
-                while !link.stop.load(Ordering::Relaxed) && link.failure.lock().unwrap().is_none()
-                {
+                while !link.stop.load(Ordering::Relaxed) && link.failure.lock().unwrap().is_none() {
                     std::thread::sleep(PING);
                     t += 1;
                     link.send(&C2S::Ping(t));
@@ -804,7 +805,10 @@ mod tests {
         f.extend_from_slice(&[0x78, 0x1F]);
         let mut out = Vec::new();
         assert_eq!(unpack(&f, &mut out), Some((5, 2)));
-        assert_eq!(out, [Complex32::new(0.875, -1.0), Complex32::new(0.125, -0.125)]);
+        assert_eq!(
+            out,
+            [Complex32::new(0.875, -1.0), Complex32::new(0.125, -0.125)]
+        );
         // 8 bits, gain code 4 (x2): the word is x * 2 * 128.
         let mut f = 0u64.to_le_bytes().to_vec();
         f.extend_from_slice(&1u32.to_le_bytes());
@@ -878,10 +882,7 @@ mod tests {
         };
         let (r, req) = request(&radios, &o).unwrap();
         assert_eq!((r.key.as_str(), req.sample_rate), ("airspy", 3e6));
-        let o = DecsatOptions {
-            rate: 20e6,
-            ..o
-        };
+        let o = DecsatOptions { rate: 20e6, ..o };
         assert_eq!(request(&radios, &o).unwrap().1.sample_rate, 10e6);
         let o = DecsatOptions {
             bias_tee: true,
