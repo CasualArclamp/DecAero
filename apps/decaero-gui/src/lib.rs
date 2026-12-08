@@ -406,7 +406,11 @@ impl App {
             std::thread::spawn(move || {
                 let opened = decaero_engine::decsat::open(&url, &options)
                     .inspect(|s| {
-                        let radios = s.radios().iter().map(|r| (r.key.clone(), r.name.clone())).collect();
+                        let radios = s
+                            .radios()
+                            .iter()
+                            .map(|r| (r.key.clone(), r.name.clone()))
+                            .collect();
                         let _ = list_tx.send(Ok(radios));
                     })
                     .map(|s| (Box::new(s) as Box<dyn Source>, None))
@@ -727,7 +731,10 @@ impl App {
         if self.decsat_listing.is_some() && self.connecting.is_none() {
             ui.label(RichText::new("asking…").color(WARN));
         } else if ui
-            .add_enabled(!self.net_on && self.connecting.is_none(), egui::Button::new("List"))
+            .add_enabled(
+                !self.net_on && self.connecting.is_none(),
+                egui::Button::new("List"),
+            )
             .on_hover_text("Ask the server which radios it has")
             .clicked()
         {
