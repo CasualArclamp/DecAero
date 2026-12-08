@@ -90,10 +90,10 @@ enum Lower {
     Activity,
 }
 
-/// A live input once it is open: the source, and a radio's gain control.
 /// A DecSAT server's radios (key, name), or why it gave none.
 type RadioList = std::result::Result<Vec<(String, String)>, String>;
 
+/// A live input once it is open: the source, and a radio's gain control.
 type Opened = Result<
     (
         Box<dyn Source>,
