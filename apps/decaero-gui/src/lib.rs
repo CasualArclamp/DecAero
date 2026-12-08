@@ -91,6 +91,9 @@ enum Lower {
 }
 
 /// A live input once it is open: the source, and a radio's gain control.
+/// A DecSAT server's radios (key, name), or why it gave none.
+type RadioList = std::result::Result<Vec<(String, String)>, String>;
+
 type Opened = Result<
     (
         Box<dyn Source>,
@@ -177,7 +180,7 @@ struct App {
     /// and a list that is on its way.
     decsat_radio: String,
     decsat_radios: Vec<(String, String)>,
-    decsat_listing: Option<std::sync::mpsc::Receiver<std::result::Result<Vec<(String, String)>, String>>>,
+    decsat_listing: Option<std::sync::mpsc::Receiver<RadioList>>,
     connecting: Option<std::sync::mpsc::Receiver<Opened>>,
     /// The radios this build drives, which one is picked, its rate and gains.
     radios: Vec<decaero_radio::RadioInfo>,
