@@ -90,8 +90,8 @@ enum Lower {
     Activity,
 }
 
-/// A DecSAT server's radios (key, name), or why it gave none.
-type RadioList = std::result::Result<Vec<(String, String)>, String>;
+/// A DecSAT server's radios, or why it gave none.
+type RadioList = std::result::Result<Vec<decaero_engine::decsat::RadioInfo>, String>;
 
 /// A live input once it is open: the source, and a radio's gain control.
 type Opened = Result<
@@ -179,7 +179,9 @@ struct App {
     /// that covers the frequency), the radios the server listed (key, name)
     /// and a list that is on its way.
     decsat_radio: String,
-    decsat_radios: Vec<(String, String)>,
+    decsat_radios: Vec<decaero_engine::decsat::RadioInfo>,
+    /// Power the antenna port of the server's radio. Off unless ticked.
+    decsat_bias: bool,
     decsat_listing: Option<std::sync::mpsc::Receiver<RadioList>>,
     connecting: Option<std::sync::mpsc::Receiver<Opened>>,
     /// The radios this build drives, which one is picked, its rate and gains.
@@ -397,6 +399,8 @@ impl App {
                 password: Some(self.net_password.clone()).filter(|p| !p.is_empty()),
                 // A `?radio=KEY` in the URL comes before this pick.
                 radio: Some(self.decsat_radio.clone()).filter(|k| !k.is_empty()),
+                // A `bias=on` in the URL switches it on too.
+                bias_tee: self.decsat_bias,
                 ..Default::default()
             };
             let (tx, rx) = std::sync::mpsc::channel();
@@ -406,11 +410,7 @@ impl App {
             std::thread::spawn(move || {
                 let opened = decaero_engine::decsat::open(&url, &options)
                     .inspect(|s| {
-                        let radios = s
-                            .radios()
-                            .iter()
-                            .map(|r| (r.key.clone(), r.name.clone()))
-                            .collect();
+                        let radios = s.radios().to_vec();
                         let _ = list_tx.send(Ok(radios));
                     })
                     .map(|s| (Box::new(s) as Box<dyn Source>, None))
@@ -553,6 +553,7 @@ impl App {
         p.set("net_format", self.net_format.label());
         p.set("net_8bit", self.net_eight_bit);
         p.set("decsat_radio", &self.decsat_radio);
+        p.set("decsat_bias_tee", self.decsat_bias);
         p.set("json_udp", &self.feeds.json_udp);
         p.set("sbs", &self.feeds.sbs);
         p.set("station", &self.feeds.station);
@@ -625,6 +626,7 @@ impl App {
         }
         // Kept with a URL from the command line too: a `?radio=` there wins.
         self.decsat_radio = p.get("decsat_radio").unwrap_or_default().to_string();
+        self.decsat_bias = p.read("decsat_bias_tee").unwrap_or(false);
         if !given.feeds {
             self.feeds = FeedOptions {
                 json_udp: p.get("json_udp").unwrap_or_default().to_string(),
@@ -693,7 +695,7 @@ impl App {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let radios = decaero_engine::decsat::probe(&url, &options)
-                .map(|info| info.radios.into_iter().map(|r| (r.key, r.name)).collect())
+                .map(|info| info.radios)
                 .map_err(|e| format!("{url}: {e}"));
             let _ = tx.send(radios);
         });
@@ -711,16 +713,16 @@ impl App {
             // The server's name for the key, or the key when no list is here.
             self.decsat_radios
                 .iter()
-                .find(|(k, _)| *k == self.decsat_radio)
-                .map_or(self.decsat_radio.clone(), |(_, name)| name.clone())
+                .find(|r| r.key == self.decsat_radio)
+                .map_or(self.decsat_radio.clone(), |r| r.name.clone())
         };
         egui::ComboBox::from_id_salt("decsat-radio")
             .selected_text(shown)
             .width(width)
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut self.decsat_radio, String::new(), AUTO);
-                for (key, name) in &self.decsat_radios {
-                    ui.selectable_value(&mut self.decsat_radio, key.clone(), name);
+                for r in &self.decsat_radios {
+                    ui.selectable_value(&mut self.decsat_radio, r.key.clone(), &r.name);
                 }
                 if self.decsat_radios.is_empty() {
                     ui.weak("List asks the server for its radios");
@@ -739,6 +741,26 @@ impl App {
             .clicked()
         {
             self.list_decsat_radios();
+        }
+        // The bias tee of the picked radio. With no list, or no pick, the
+        // box is there and the server refuses a radio that has none.
+        let picked = self
+            .decsat_radios
+            .iter()
+            .find(|r| r.key == self.decsat_radio);
+        let label = match picked.map(|r| &r.bias_tee) {
+            Some(None) => None,
+            Some(Some(volts)) => Some(format!("bias-T {volts}")),
+            None => Some("bias-T".to_string()),
+        };
+        match label {
+            Some(label) => {
+                ui.add_enabled(!self.net_on, egui::Checkbox::new(&mut self.decsat_bias, label))
+                    .on_hover_text("Power the antenna port of the server's radio. It is set when the link opens: disconnect, change it, connect again. Only for an aerial or amplifier that needs the power.")
+                    .on_disabled_hover_text("Set when the link opens: disconnect to change it.");
+            }
+            // This radio has no bias tee.
+            None => self.decsat_bias = false,
         }
     }
 
@@ -2736,6 +2758,7 @@ pub fn run(args: Vec<String>, mut platform: Platform) -> eframe::Result {
                     .unwrap_or_default(),
                 decsat_radio: String::new(),
                 decsat_radios: Vec::new(),
+                decsat_bias: false,
                 decsat_listing: None,
                 connecting: None,
                 radios: decaero_radio::list(),

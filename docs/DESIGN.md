@@ -242,6 +242,13 @@ channel the unit is 19 octets and laid out otherwise: not read there.
    URL comes before the pick. An error is shown on its own line below the
    top bar; at the end of the bar it was off a narrow window.
 
+   The bias tee (2026-12-08): the "bias-T" box next to the local radio is
+   for a radio of this computer only. The server's radio has its own box
+   next to the server's radio list, with the voltage from the server's
+   list. It is off unless ticked, it is saved as `decsat_bias_tee`, and a
+   `bias=on` in the URL switches it on too. The server sets the bias tee
+   when the radio starts, so the box is locked while the link is open.
+
    Notes on the client:
 
    - The control messages are postcard enums. DecAero writes out only the
