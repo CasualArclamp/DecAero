@@ -549,6 +549,7 @@ pub struct DecsatSource {
     blocks: Receiver<Vec<Complex32>>,
     held: Vec<Complex32>,
     link: Arc<Link>,
+    radios: Vec<RadioInfo>,
 }
 
 impl DecsatSource {
@@ -556,6 +557,10 @@ impl DecsatSource {
     /// server when the link did.
     pub fn dropped(&self) -> u64 {
         self.link.dropped.load(Ordering::Relaxed)
+    }
+    /// The radios the server listed when the link opened.
+    pub fn radios(&self) -> &[RadioInfo] {
+        &self.radios
     }
     /// The radio's centre frequency, Hz, as the server last said.
     pub fn center_hz(&self) -> f64 {
@@ -643,6 +648,7 @@ pub fn open(url: &str, options: &DecsatOptions) -> Result<DecsatSource> {
         blocks: rx,
         held: Vec::new(),
         link,
+        radios: info.radios,
     })
 }
 

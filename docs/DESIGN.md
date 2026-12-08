@@ -231,7 +231,18 @@ channel the unit is 19 octets and laid out otherwise: not read there.
    server's "dumb" mode: the server reads its radio and sends packed I/Q,
    and DecAero's engine does all the work. The protocol is DecSAT's
    (`docs/REMOTE.md` in DecSAT, protocol 4). DecAero has its own small copy
-   of the client, so it does not pull in DecSAT's engine:
+   of the client, so it does not pull in DecSAT's engine.
+
+   The radio (2026-12-08): a server lists each radio type it can drive,
+   also when that radio is not connected. Without a pick, DecAero asks for
+   the first radio that covers the frequency, and that is frequently the
+   wrong one (`hackrf` comes first). The GUI has a list next to the URL:
+   **List** asks the server (`decsat::probe`), and a link that opens fills
+   the list too. The pick is saved as `decsat_radio`. A `?radio=KEY` in the
+   URL comes before the pick. An error is shown on its own line below the
+   top bar; at the end of the bar it was off a narrow window.
+
+   Notes on the client:
 
    - The control messages are postcard enums. DecAero writes out only the
      variants it uses. Placeholder variants keep the numbers of the others.

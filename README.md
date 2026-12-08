@@ -85,7 +85,7 @@ written in Rust. Receive only.
   radio (sample rate, gain, bias-T) shown under the top bar. Or plain I/Q
   over TCP or UDP.
 - A DecSAT server (`decsat://HOST`): its radio, with gain sliders and a
-  password.
+  password. **List** shows the server's radios; pick yours.
 - A radio directly: HackRF, Airspy / HydraSDR, ADALM-PLUTO, SDRplay, Fobos,
   RTL-SDR or USRP, with gain controls and bias-T (off unless you turn it on).
 

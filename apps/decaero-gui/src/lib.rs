@@ -172,6 +172,12 @@ struct App {
     /// A DecSAT server's password: from `--password` or DECSAT_PASSWORD,
     /// or typed; never saved.
     net_password: String,
+    /// A DecSAT server's radio: the key picked (empty for the first radio
+    /// that covers the frequency), the radios the server listed (key, name)
+    /// and a list that is on its way.
+    decsat_radio: String,
+    decsat_radios: Vec<(String, String)>,
+    decsat_listing: Option<std::sync::mpsc::Receiver<std::result::Result<Vec<(String, String)>, String>>>,
     connecting: Option<std::sync::mpsc::Receiver<Opened>>,
     /// The radios this build drives, which one is picked, its rate and gains.
     radios: Vec<decaero_radio::RadioInfo>,
@@ -386,11 +392,20 @@ impl App {
                 rate,
                 bits: if self.net_eight_bit { 8 } else { 16 },
                 password: Some(self.net_password.clone()).filter(|p| !p.is_empty()),
+                // A `?radio=KEY` in the URL comes before this pick.
+                radio: Some(self.decsat_radio.clone()).filter(|k| !k.is_empty()),
                 ..Default::default()
             };
             let (tx, rx) = std::sync::mpsc::channel();
+            // A link that opens also brings the server's list of radios.
+            let (list_tx, list_rx) = std::sync::mpsc::channel();
+            self.decsat_listing = Some(list_rx);
             std::thread::spawn(move || {
                 let opened = decaero_engine::decsat::open(&url, &options)
+                    .inspect(|s| {
+                        let radios = s.radios().iter().map(|r| (r.key.clone(), r.name.clone())).collect();
+                        let _ = list_tx.send(Ok(radios));
+                    })
                     .map(|s| (Box::new(s) as Box<dyn Source>, None))
                     .map_err(|e| format!("{url}: {e}"));
                 let _ = tx.send(opened);
@@ -530,6 +545,7 @@ impl App {
         p.set("net_rate_ks", self.net_rate_text.trim());
         p.set("net_format", self.net_format.label());
         p.set("net_8bit", self.net_eight_bit);
+        p.set("decsat_radio", &self.decsat_radio);
         p.set("json_udp", &self.feeds.json_udp);
         p.set("sbs", &self.feeds.sbs);
         p.set("station", &self.feeds.station);
@@ -600,6 +616,8 @@ impl App {
             }
             self.net_eight_bit = p.read("net_8bit").unwrap_or(false);
         }
+        // Kept with a URL from the command line too: a `?radio=` there wins.
+        self.decsat_radio = p.get("decsat_radio").unwrap_or_default().to_string();
         if !given.feeds {
             self.feeds = FeedOptions {
                 json_udp: p.get("json_udp").unwrap_or_default().to_string(),
@@ -657,7 +675,81 @@ impl App {
         }
     }
 
+    /// Ask the DecSAT server in the URL box which radios it has. The answer
+    /// arrives in `pull`.
+    fn list_decsat_radios(&mut self) {
+        let url = self.net_url.trim().to_string();
+        let options = decaero_engine::decsat::DecsatOptions {
+            password: Some(self.net_password.clone()).filter(|p| !p.is_empty()),
+            ..Default::default()
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let radios = decaero_engine::decsat::probe(&url, &options)
+                .map(|info| info.radios.into_iter().map(|r| (r.key, r.name)).collect())
+                .map_err(|e| format!("{url}: {e}"));
+            let _ = tx.send(radios);
+        });
+        self.decsat_listing = Some(rx);
+        self.error = None;
+    }
+
+    /// The DecSAT server's radio: a list to pick from and a button that
+    /// asks the server for it. Both layouts draw this.
+    fn decsat_radio_ui(&mut self, ui: &mut egui::Ui, width: f32) {
+        const AUTO: &str = "radio: first that fits";
+        let shown = if self.decsat_radio.is_empty() {
+            AUTO.to_string()
+        } else {
+            // The server's name for the key, or the key when no list is here.
+            self.decsat_radios
+                .iter()
+                .find(|(k, _)| *k == self.decsat_radio)
+                .map_or(self.decsat_radio.clone(), |(_, name)| name.clone())
+        };
+        egui::ComboBox::from_id_salt("decsat-radio")
+            .selected_text(shown)
+            .width(width)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.decsat_radio, String::new(), AUTO);
+                for (key, name) in &self.decsat_radios {
+                    ui.selectable_value(&mut self.decsat_radio, key.clone(), name);
+                }
+                if self.decsat_radios.is_empty() {
+                    ui.weak("List asks the server for its radios");
+                }
+            })
+            .response
+            .on_hover_text("The server's radio. A server lists each radio type it can drive, also when that radio is not connected.");
+        if self.decsat_listing.is_some() && self.connecting.is_none() {
+            ui.label(RichText::new("asking…").color(WARN));
+        } else if ui
+            .add_enabled(!self.net_on && self.connecting.is_none(), egui::Button::new("List"))
+            .on_hover_text("Ask the server which radios it has")
+            .clicked()
+        {
+            self.list_decsat_radios();
+        }
+    }
+
     fn pull(&mut self) {
+        // A DecSAT server's list of radios.
+        if let Some(rx) = &self.decsat_listing {
+            use std::sync::mpsc::TryRecvError;
+            match rx.try_recv() {
+                Ok(Ok(radios)) => {
+                    self.decsat_radios = radios;
+                    self.decsat_listing = None;
+                }
+                Ok(Err(e)) => {
+                    self.error = Some(e);
+                    self.decsat_listing = None;
+                }
+                // A link that did not open sends no list.
+                Err(TryRecvError::Disconnected) => self.decsat_listing = None,
+                Err(TryRecvError::Empty) => {}
+            }
+        }
         // A recording picked with the platform's chooser.
         if let Some(path) = self.picker.as_mut().and_then(|p| p.poll()) {
             self.open(&path);
@@ -895,6 +987,7 @@ impl App {
             ui.add(egui::TextEdit::singleline(&mut self.net_url).desired_width(170.0).hint_text("sdrpp://host:5259"))
                 .on_hover_text("sdrpp://HOST[:5259] for an SDR++ server; decsat://HOST[:5262][?radio=KEY] for a DecSAT server; tcp://HOST:PORT, listen://ADDR:PORT or udp://ADDR:PORT for plain I/Q");
             if self.net_url.trim().starts_with("decsat://") {
+                self.decsat_radio_ui(ui, 150.0);
                 ui.checkbox(&mut self.net_eight_bit, "8 bit").on_hover_text("Half the traffic; 16 bits if not ticked");
                 ui.add(egui::TextEdit::singleline(&mut self.net_rate_text).desired_width(46.0))
                     .on_hover_text("sample rate wanted, kS/s: the radio's next rate up is used");
@@ -989,10 +1082,11 @@ impl App {
             }
             ui.separator();
             ui.label(RichText::new(&self.view.source).color(DIM));
-            if let Some(e) = &self.error {
-                ui.label(RichText::new(e).color(BAD));
-            }
         });
+        // On its own line: at the end of the bar it was off a narrow window.
+        if let Some(e) = &self.error {
+            ui.label(RichText::new(e).color(BAD));
+        }
     }
 
     /// Gain sliders of the picked radio; they act at once on a running one.
@@ -2630,6 +2724,9 @@ pub fn run(args: Vec<String>, mut platform: Platform) -> eframe::Result {
                     .clone()
                     .or_else(|| std::env::var("DECSAT_PASSWORD").ok())
                     .unwrap_or_default(),
+                decsat_radio: String::new(),
+                decsat_radios: Vec::new(),
+                decsat_listing: None,
                 connecting: None,
                 radios: decaero_radio::list(),
                 radio_pick: 0,

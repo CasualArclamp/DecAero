@@ -643,6 +643,9 @@ impl App {
         if field(ui, &self.net_url, "sdrpp://host:5259", wide) {
             self.ask(Target::NetUrl);
         }
+        if self.net_url.trim().starts_with("decsat://") {
+            ui.horizontal(|ui| self.decsat_radio_ui(ui, 220.0));
+        }
         ui.horizontal(|ui| {
             if self.net_url.trim().starts_with("decsat://") {
                 ui.checkbox(&mut self.net_eight_bit, "8 bit");
