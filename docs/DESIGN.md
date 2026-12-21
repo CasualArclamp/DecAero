@@ -356,6 +356,72 @@ spec was found, so all of this was measured on that recording.
   BER 2e-4), and `IQ/areo.wav` has one more, a 2438 carrier at +126.8 kHz.
   Sensitivity has not been measured.
 
+## Inmarsat-C (STD-C) (Rory, 2026-12-21)
+
+Rory asked for Inmarsat-C in DecAero after DecSAT got it (DecSAT PR 121).
+He picked layout 2 of five mockups: a third tab below the waterfall.
+
+**What it is.** The NCS common channel and the LES TDMs are continuous
+1200 Bd BPSK carriers with unshaped pulses, in 8.64 s frames. They are at
+about 1537 to 1544 MHz, below the Aero channels.
+
+**Where the code is.**
+- `decsat-stdc` (a git dependency on DecSAT, behind the `stdc` feature of
+  `decaero-engine`) gives frames, packets, messages and content. It has no
+  DSP.
+- `decaero-engine/src/stdc.rs` holds the `Tracker`. It takes the soft
+  symbols of the worker's BPSK demodulator (`corr.rs`).
+- `decaero-gui/src/stdc.rs` holds the Inmarsat-C tab and its file log.
+
+**The dependency goes two ways.** DecSAT builds `decaero-engine` for its
+Aero decoder. DecSAT must set `default-features = false` on it when it
+moves its pin to a DecAero commit with this feature. If it does not, it
+builds a second copy of `decsat-stdc`. The dependency is pinned to DecSAT
+commit `77a5c525`: pin a tag when DecSAT has a release with STD-C.
+
+**How a carrier is found.**
+- A 1200 Bd plain BPSK carrier goes to the correction-carrier path
+  (`corr::find`). At 1200 Bd a clock line of 2.2 is sufficient
+  (`STDC_CLOCK_LINE`), because the unique word gives a firm answer.
+- The `Tracker` gathers 4 s of soft symbols and looks for the unique word
+  row by row (`decsat_stdc::find_rows`). It looks again at 6 s. With no
+  unique word, the carrier continues as a correction carrier.
+- With the unique word, the kind is `STD-C` and the `Deframer` runs.
+- Unshaped BPSK, squared, has its carrier line and a weaker line 1200 Hz
+  each side. The Aero search reads the carrier line and one side line as a
+  P 1200 pair. `channel::run` tells them apart by the two line strengths
+  (`PLAIN_LINE_RATIO`): a real A-BPSK pair has equal lines.
+
+**What is shown.**
+- The card shows the station, region, frame number, UTC time, packet
+  counts and message counts.
+- Packets go to the Signalling log. The Bulletin Board and the Signalling
+  Channel descriptors are logged only when they change.
+- Messages go to the Inmarsat-C tab: a table, and the text of the selected
+  message. Bytes that are not text are shown in hex.
+- "save to file" writes a file a day to `Documents\DecAero\stdc`. It is off
+  by default. Messages to ships are private traffic: do not commit them.
+
+**Measured (test modulator only).** `--example stdcmod` makes a TDM with an
+invented EGC message. On it, all 8 frames decode at Es/N0 2 dB and above
+(tried 12, 6, 5, 4, 3 and 2 dB). At 1 dB the survey does not find the
+carrier in the spectrum, so the decoder limit is not known. The matched
+filter is the root raised cosine of the correction carriers (roll-off 0.4),
+not a filter for square pulses.
+
+**Not done.**
+- No test on a real Inmarsat-C recording: there is none on this machine.
+- The touch (phone) layout has no Inmarsat-C panel.
+- The Es/N0 figure reads low above about 8 dB (9.6 dB shown for 12 dB).
+- DecSAT follows a carrier that drifts by a new carrier estimate after four
+  frames with no frame. Here the worker's own resync does that; it is not
+  tested on STD-C.
+
+**DecSAT server link.** DecSAT changed its protocol number from 4 to 5 with
+STD-C (VFO status only). The messages DecAero uses are the same, so
+`decsat.rs` says 5 first and calls again with 4 if the server answers 4.
+Tested against the v1.21.0 server (4). Not tested against a server with 5.
+
 ## Losing and finding sync
 
 The demodulator's frequency loop reads only a few hertz either way at the slow

@@ -561,6 +561,7 @@ dependencies = [
  "decaero-ambe",
  "decaero-core",
  "decaero-dsp",
+ "decsat-stdc",
  "getrandom 0.3.4",
  "hmac",
  "num-complex",
@@ -595,7 +596,7 @@ name = "decaero-radio"
 version = "0.4.5"
 dependencies = [
  "decaero-engine",
- "decsat-core",
+ "decsat-core 1.10.0",
  "decsat-io",
  "libairspy-rs",
  "num-complex",
@@ -613,11 +614,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "decsat-core"
+version = "1.21.0"
+source = "git+https://github.com/CasualArclamp/DecSAT?rev=77a5c525cd7e7d42d15a1f7f1423b5a4bbabb834#77a5c525cd7e7d42d15a1f7f1423b5a4bbabb834"
+dependencies = [
+ "num-complex",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "decsat-io"
 version = "1.10.0"
 source = "git+https://github.com/CasualArclamp/DecSAT?tag=v1.10.0#8f75ba99619fef5ce07b1d0612c6e5fd11f78cd8"
 dependencies = [
- "decsat-core",
+ "decsat-core 1.10.0",
  "futures-lite",
  "libairspy-rs",
  "libloading",
@@ -626,6 +637,27 @@ dependencies = [
  "seify-hackrfone",
  "thiserror 2.0.21",
  "tracing",
+]
+
+[[package]]
+name = "decsat-modem"
+version = "1.21.0"
+source = "git+https://github.com/CasualArclamp/DecSAT?rev=77a5c525cd7e7d42d15a1f7f1423b5a4bbabb834#77a5c525cd7e7d42d15a1f7f1423b5a4bbabb834"
+dependencies = [
+ "decsat-core 1.21.0",
+ "flate2",
+ "rustfft",
+ "serde",
+]
+
+[[package]]
+name = "decsat-stdc"
+version = "1.21.0"
+source = "git+https://github.com/CasualArclamp/DecSAT?rev=77a5c525cd7e7d42d15a1f7f1423b5a4bbabb834#77a5c525cd7e7d42d15a1f7f1423b5a4bbabb834"
+dependencies = [
+ "decsat-modem",
+ "flate2",
+ "serde",
 ]
 
 [[package]]
@@ -1658,6 +1690,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "73f88a1307638156682bada9d7604135552957b7818057dcef22705b4d509495"
 dependencies = [
  "num-traits",
+ "serde",
 ]
 
 [[package]]

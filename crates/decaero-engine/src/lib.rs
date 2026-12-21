@@ -16,6 +16,7 @@ pub mod iqrec;
 pub mod net;
 pub mod scanner;
 pub mod smgui;
+pub mod stdc;
 pub mod survey;
 pub mod zoom;
 
@@ -435,6 +436,8 @@ struct Shared {
     view: Mutex<View>,
     rows: Mutex<VecDeque<(u64, Row)>>,
     log: Mutex<VecDeque<LogLine>>,
+    /// Inmarsat-C messages, oldest first.
+    stdc: Mutex<VecDeque<stdc::StdcMessage>>,
     commands: Mutex<Vec<Command>>,
     /// Decoded audio of the channel being listened to, 8 kHz.
     audio: Mutex<VecDeque<i16>>,
@@ -463,6 +466,7 @@ impl Engine {
             }),
             rows: Mutex::new(VecDeque::new()),
             log: Mutex::new(VecDeque::new()),
+            stdc: Mutex::new(VecDeque::new()),
             commands: Mutex::new(Vec::new()),
             audio: Mutex::new(VecDeque::new()),
             recorded: Mutex::new(Vec::new()),
@@ -503,6 +507,18 @@ impl Engine {
             .unwrap()
             .iter()
             .filter(|l| l.seq > after)
+            .cloned()
+            .collect()
+    }
+
+    /// Inmarsat-C messages newer than `after` (their `seq`).
+    pub fn stdc_after(&self, after: u64) -> Vec<stdc::StdcMessage> {
+        self.shared
+            .stdc
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|m| m.seq > after)
             .cloned()
             .collect()
     }
@@ -1315,6 +1331,7 @@ fn drain_events(
     raw_voice: &mut RawVoice,
     released: &mut Vec<(f64, f64)>,
 ) {
+    let mut stdc_messages = Vec::new();
     let mut lines = Vec::new();
     let mut line =
         |seconds: f64, channel, kind, aes, ges, title: String, text: String, message: bool| {
@@ -1578,6 +1595,7 @@ ADS-C {}",
                 title,
                 text,
             } => line(seconds, channel, kind, aes, ges, title, text, false),
+            Event::Stdc(m) => stdc_messages.push(m),
             Event::Closed { channel } => {
                 if let Some(c) = calls
                     .iter_mut()
@@ -1592,6 +1610,18 @@ ADS-C {}",
                     c.end_s = Some(end);
                 }
             }
+        }
+    }
+    if !stdc_messages.is_empty() {
+        // Numbered with the log lines, so one counter orders both.
+        let mut all = shared.stdc.lock().unwrap();
+        for mut m in stdc_messages {
+            *log_seq += 1;
+            m.seq = *log_seq;
+            all.push_back(m);
+        }
+        while all.len() > 1000 {
+            all.pop_front();
         }
     }
     if !lines.is_empty() {

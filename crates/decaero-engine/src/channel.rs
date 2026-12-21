@@ -42,6 +42,9 @@ pub enum Kind {
     /// An L-band correction carrier (plain BPSK, not Aero) at this symbol
     /// rate, whole: 2438, 1219 or 1200 (`decaero_core::corr`).
     Corr(u32),
+    /// An Inmarsat-C (STD-C) carrier: the NCS common channel or an LES TDM,
+    /// 1200 Bd BPSK (`crate::stdc`).
+    Stdc,
     /// No Aero line pair found: the worker has stopped.
     NotAero,
     /// The carrier went away: the worker has stopped.
@@ -56,6 +59,7 @@ impl Kind {
             Kind::Rt(r) => format!("R/T {r}"),
             Kind::C => "C 8400".into(),
             Kind::Corr(r) => format!("corr {r}"),
+            Kind::Stdc => "STD-C".into(),
             Kind::NotAero => "not Aero".into(),
             Kind::Ended => "ended".into(),
         }
@@ -128,6 +132,8 @@ pub struct ChannelStatus {
     /// after it, from the last frame.
     pub corr_id: Option<u16>,
     pub corr_field: Option<u8>,
+    /// An Inmarsat-C carrier's station, frame number and counts.
+    pub stdc: Option<crate::stdc::StdcInfo>,
 }
 
 impl ChannelStatus {
@@ -177,6 +183,7 @@ impl ChannelStatus {
             closed: false,
             corr_id: None,
             corr_field: None,
+            stdc: None,
         }
     }
 }
@@ -239,9 +246,15 @@ pub enum Event {
         title: String,
         text: String,
     },
+    /// An Inmarsat-C message closed (the engine sets its `seq`).
+    Stdc(crate::stdc::StdcMessage),
     /// The worker has finished.
     Closed { channel: ChannelId },
 }
+
+/// How much stronger than the weaker line of a P 1200 "pair" a plain BPSK
+/// carrier's line is at the least (`run`).
+const PLAIN_LINE_RATIO: f32 = 1.8;
 
 /// What the engine asks of a new worker.
 pub struct Request {
@@ -504,17 +517,46 @@ pub fn run(
                         .get(1)
                         .is_none_or(|second| f.strength > 1.6 * second.strength)
             });
-            let Some(best) = best else {
-                // Not Aero; perhaps a correction carrier (a voice channel
-                // that is expected is not looked at for one).
-                if !req.eager
-                    && let Some(found) = crate::corr::find(
+            // Unshaped 1200 Bd BPSK (Inmarsat-C) squared has its carrier
+            // line and a weaker line 1200 Hz either side of it. The carrier
+            // line and one of those read as a weak P 1200's pair, 300 Hz
+            // off the carrier (a made TDM at Es/N0 4 dB was named P 1200
+            // and never locked). The two lines of a real A-BPSK pair are
+            // equal: measured on recordings, the stronger was 1.02 and 1.22
+            // times the weaker; on the made TDM at 2 to 4 dB, 2.6 to 5.3
+            // times. So a pair whose stronger line is [`PLAIN_LINE_RATIO`]
+            // times the weaker, that line 300 Hz from the pair's middle, is
+            // plain BPSK.
+            let plain_1200 = best
+                .filter(|f| f.bit_rate == 1200 && !req.eager)
+                .and_then(|f| {
+                    crate::corr::find(
                         &kept,
                         req.in_rate,
                         req.offset_hz,
                         req.search_hz,
-                        req.width_hz,
+                        req.width_hz.max(1200.0),
                     )
+                    .filter(|b| {
+                        (b.symbol_rate - 1200.0).abs() < 5.0
+                            && b.carrier_strength >= PLAIN_LINE_RATIO * f.strength
+                            && ((b.offset_hz - f.offset_hz).abs() - 300.0).abs() < 40.0
+                    })
+                });
+            let best = best.filter(|_| plain_1200.is_none());
+            let Some(best) = best else {
+                // Not Aero; perhaps a correction carrier (a voice channel
+                // that is expected is not looked at for one).
+                if !req.eager
+                    && let Some(found) = plain_1200.or_else(|| {
+                        crate::corr::find(
+                            &kept,
+                            req.in_rate,
+                            req.offset_hz,
+                            req.search_hz,
+                            req.width_hz,
+                        )
+                    })
                 {
                     let mut c = crate::corr::start(
                         req.in_rate,
@@ -630,6 +672,9 @@ pub fn run(
         if (running.is_some() || corr_run.is_some()) && seconds - quiet_since > patience {
             break;
         }
+    }
+    if let Some(c) = corr_run.as_mut() {
+        c.finish(seconds, id, &events);
     }
     {
         let mut s = status.lock().unwrap();

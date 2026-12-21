@@ -8,6 +8,12 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["stdc"]
+# The Inmarsat-C decoder (src/stdc.rs). DecSAT, which builds this crate for
+# its Aero decoder, leaves it out: it has decsat-stdc itself.
+stdc = ["dep:decsat-stdc"]
+
 [dependencies]
 decaero-core = { path = "../decaero-core" }
 decaero-ambe = { path = "../decaero-ambe" }
@@ -22,6 +28,16 @@ postcard = { version = "1", default-features = false, features = ["use-std"] }
 hmac = "0.12"
 sha2 = "0.10"
 getrandom = "0.3"
+# DecSAT's Inmarsat-C frames, packets and messages (no DSP in it), pinned
+# to the commit that added it. Pin a tag when DecSAT has a release with it.
+# Cargo fetches the whole DecSAT repository but builds only this crate and
+# the two light ones it needs (decsat-modem, decsat-core).
+decsat-stdc = { git = "https://github.com/CasualArclamp/DecSAT", rev = "77a5c525cd7e7d42d15a1f7f1423b5a4bbabb834", optional = true }
+
+# The Inmarsat-C test modulator uses decsat-stdc's encoder.
+[[example]]
+name = "stdcmod"
+required-features = ["stdc"]
 
 [lints]
 workspace = true

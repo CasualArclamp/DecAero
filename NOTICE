@@ -36,6 +36,11 @@ DecSAT (https://github.com/CasualArclamp/DecSAT), GPL-3.0-or-later: the look,
 the waterfall and the DSP building blocks. The DecSAT server client in
 crates/decaero-engine/src/decsat.rs follows DecSAT's remote protocol
 (docs/REMOTE.md and crates/decsat-remote).
+The Inmarsat-C decoder (crates/decaero-engine/src/stdc.rs) uses DecSAT's
+decsat-stdc crate (by devttys0 and CasualArclamp) for frames, packets and
+messages. Its unique word and scrambling table are those of SatDump
+(https://github.com/SatDump/SatDump, GPL-3.0), whose unique word came from
+Scytale-C.
 
 rtl-sdr-rs (https://github.com/ccostes/rtl-sdr-rs), MPL-2.0: the RTL-SDR
 driver on Android and Linux. A copy with a small change for Android is in
