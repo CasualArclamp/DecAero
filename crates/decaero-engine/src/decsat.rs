@@ -33,8 +33,14 @@ use std::time::Duration;
 pub const DEFAULT_PORT: u16 = 5262;
 /// Sent first: the protocol's name and generation.
 const MAGIC: [u8; 4] = *b"DSR1";
-/// DecSAT's `wire::PROTO`. The server refuses any other number.
-pub const PROTO: u16 = 4;
+/// DecSAT's `wire::PROTO`, the newest this client knows. The server refuses
+/// any number but its own.
+pub const PROTO: u16 = 5;
+/// The numbers this client can speak, newest first. 5 (DecSAT after
+/// v1.21.0) changed only the VFO status messages, which a client that asks
+/// for I/Q never gets: the messages used here are the same in 4 and 5. A
+/// server that answers with the other number is called again with it.
+const PROTOS: [u16; 2] = [PROTO, 4];
 const MAX_FRAME: usize = 8 << 20;
 const FLAG_ZSTD: u8 = 1;
 const KIND_CONTROL: u8 = 0;
@@ -388,6 +394,31 @@ fn resolve(addr: &str) -> Result<SocketAddr> {
 
 /// Connect, say hello and answer a password challenge, up to `Ready`.
 fn handshake(addr: &str, o: &DecsatOptions) -> Result<(TcpStream, ServerInfo)> {
+    let mut proto = PROTO;
+    for _ in 0..PROTOS.len() {
+        // Rust note: the inner `Result` is "the server speaks another
+        // number" (its `Err` holds that number), the outer one a real error.
+        match handshake_as(addr, o, proto)? {
+            Ok(link) => return Ok(link),
+            Err(theirs) if theirs != proto && PROTOS.contains(&theirs) => proto = theirs,
+            Err(theirs) => {
+                return Err(bad(format!(
+                    "the server speaks protocol {theirs}, DecAero {} to {}: update one of them",
+                    PROTOS[PROTOS.len() - 1],
+                    PROTO
+                )));
+            }
+        }
+    }
+    Err(bad("the server changed its protocol number between calls"))
+}
+
+/// [`handshake`] saying protocol `ours`. `Ok(Err(n))`: the server speaks `n`.
+fn handshake_as(
+    addr: &str,
+    o: &DecsatOptions,
+    ours: u16,
+) -> Result<std::result::Result<(TcpStream, ServerInfo), u16>> {
     let mut s = TcpStream::connect_timeout(&resolve(addr)?, Duration::from_secs(5))?;
     let _ = s.set_nodelay(true);
     s.set_read_timeout(Some(Duration::from_secs(15)))?;
@@ -395,7 +426,7 @@ fn handshake(addr: &str, o: &DecsatOptions) -> Result<(TcpStream, ServerInfo)> {
     send(
         &mut s,
         &C2S::Hello(Hello {
-            proto: PROTO,
+            proto: ours,
             version: format!("DecAero {}", env!("CARGO_PKG_VERSION")),
             name: "DecAero".into(),
             takeover: o.takeover,
@@ -409,10 +440,8 @@ fn handshake(addr: &str, o: &DecsatOptions) -> Result<(TcpStream, ServerInfo)> {
             mode,
             nonce,
         } => {
-            if proto != PROTO {
-                return Err(bad(format!(
-                    "the server speaks protocol {proto}, DecAero {PROTO}: update one of them"
-                )));
+            if proto != ours {
+                return Ok(Err(proto));
             }
             if mode == ServerMode::Shared {
                 return Err(bad(
@@ -441,14 +470,14 @@ fn handshake(addr: &str, o: &DecsatOptions) -> Result<(TcpStream, ServerInfo)> {
         _ => return Err(bad("unexpected answer from the server")),
     };
     match read_control(&mut s)? {
-        S2C::Ready { radios } => Ok((
+        S2C::Ready { radios } => Ok(Ok((
             s,
             ServerInfo {
                 name,
                 version,
                 radios,
             },
-        )),
+        ))),
         S2C::Refused(why) => Err(bad(why)),
         _ => Err(bad("unexpected answer from the server")),
     }

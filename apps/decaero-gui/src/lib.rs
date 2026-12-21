@@ -20,6 +20,7 @@ mod band;
 mod freq_display;
 mod prefs;
 mod recorder;
+mod stdc;
 mod theme;
 mod touch;
 
@@ -88,6 +89,8 @@ enum Tab {
 enum Lower {
     Calls,
     Activity,
+    /// Inmarsat-C messages (`stdc.rs`).
+    Stdc,
 }
 
 /// A DecSAT server's radios, or why it gave none.
@@ -228,6 +231,7 @@ struct App {
     lower: Lower,
     activity: activity::Activity,
     activity_panel: activity::Panel,
+    stdc_panel: stdc::StdcPanel,
     activity_path: Option<PathBuf>,
     activity_always: bool,
     file_began: f64,
@@ -344,6 +348,7 @@ impl App {
         self.rows_seen = 0;
         self.log.clear();
         self.log_seen = 0;
+        self.stdc_panel.clear();
         self.selected = None;
         self.error = None;
     }
@@ -545,8 +550,10 @@ impl App {
             match self.lower {
                 Lower::Calls => "calls",
                 Lower::Activity => "activity",
+                Lower::Stdc => "stdc",
             },
         );
+        p.set("stdc_log", self.stdc_panel.log.is_some());
         p.set("activity_span", self.activity_panel.span.label());
         p.set("net_url", &self.net_url);
         p.set("net_rate_ks", self.net_rate_text.trim());
@@ -606,8 +613,13 @@ impl App {
         {
             self.follow_range_arg = Some((lo, hi));
         }
-        if p.get("lower") == Some("activity") {
-            self.lower = Lower::Activity;
+        match p.get("lower") {
+            Some("activity") => self.lower = Lower::Activity,
+            Some("stdc") => self.lower = Lower::Stdc,
+            _ => {}
+        }
+        if p.read("stdc_log").unwrap_or(false) && self.stdc_panel.log.is_none() {
+            self.stdc_panel.log = Some(stdc::StdcLog::new(stdc::StdcLog::default_dir()));
         }
         if let Some(span) = p.get("activity_span").and_then(activity::Span::parse) {
             self.activity_panel.span = span;
@@ -845,6 +857,21 @@ impl App {
                 }
             }
             self.log.push_back(line);
+        }
+        for m in engine.stdc_after(self.stdc_panel.seen) {
+            if let Some(log) = &mut self.stdc_panel.log {
+                let mhz = match self.view.channels.iter().find(|c| c.id == m.channel) {
+                    Some(c) if self.view.center_hz > 0.0 => {
+                        (self.view.center_hz + c.carrier_hz) / 1e6
+                    }
+                    _ => 0.0,
+                };
+                if let Err(e) = log.write(self.file_began + m.seconds, &m, mhz) {
+                    self.error = Some(e);
+                    self.stdc_panel.log = None;
+                }
+            }
+            self.stdc_panel.push(m);
         }
         while self.log.len() > 3000 {
             self.log.pop_front();
@@ -1504,6 +1531,8 @@ impl App {
                     c.carrier_hz / 1e3,
                     if matches!(c.kind, Kind::Corr(_)) {
                         "L-band"
+                    } else if c.kind == Kind::Stdc {
+                        "Inmarsat"
                     } else {
                         "Aero"
                     },
@@ -1596,7 +1625,7 @@ impl App {
         );
         section(ui, "FEC");
         let bad = c.crc_bad > 0;
-        let corr = matches!(c.kind, Kind::Corr(_));
+        let corr = matches!(c.kind, Kind::Corr(_) | Kind::Stdc);
         let mut fec_rows = vec![
             ("Code", code.to_string(), None),
             (
@@ -1615,7 +1644,17 @@ impl App {
                 format!("{} of {} bits wrong", c.uw_wrong, c.uw_bits),
                 None,
             ),
-            if matches!(c.kind, Kind::Corr(_)) {
+            if let (Kind::Stdc, Some(i)) = (c.kind, &c.stdc) {
+                // Every packet has its own checksum.
+                (
+                    "Packets",
+                    format!(
+                        "{} good · {} bad · {} no checksum",
+                        i.packets_good, i.packets_bad, i.packets_unsent
+                    ),
+                    Some(if i.packets_bad > 0 { WARN } else { GOOD }),
+                )
+            } else if matches!(c.kind, Kind::Corr(_)) {
                 // No CRC is known in these frames; the zero tail and
                 // the re-encoded bits are the checks.
                 ("CRC", "none known".to_string(), Some(DIM))
@@ -1770,6 +1809,44 @@ impl App {
             ];
             clear.append(&mut list);
             list = clear;
+        }
+        // An Inmarsat-C carrier: its station and frame, in place of the
+        // aircraft and ground station.
+        if let (Kind::Stdc, Some(i)) = (c.kind, &c.stdc) {
+            list.retain(|(label, _, _)| {
+                !matches!(
+                    *label,
+                    "Aircraft" | "Type" | "Operator" | "Ground" | "Last unit"
+                )
+            });
+            let mut station = vec![
+                (
+                    "Station",
+                    i.station.clone().unwrap_or_else(|| "not named yet".into()),
+                    Some(GOOD),
+                ),
+                (
+                    "Region",
+                    i.region.clone().unwrap_or_else(|| "–".into()),
+                    None,
+                ),
+                (
+                    "Frame",
+                    match (i.frame_number, &i.time_utc) {
+                        (Some(n), Some(t)) => format!("{n} · {t} UTC"),
+                        _ => "–".into(),
+                    },
+                    None,
+                ),
+                ("Missed", format!("{} frames", i.missed), None),
+                (
+                    "Messages",
+                    format!("{} · {} EGC · {} open", i.messages, i.egc_messages, i.open),
+                    None,
+                ),
+            ];
+            station.append(&mut list);
+            list = station;
         }
         // What the call's progress units have said, the newest of each.
         let call = self
@@ -2182,7 +2259,12 @@ impl App {
             ui.selectable_value(&mut self.lower, Lower::Calls, "Calls");
             ui.selectable_value(&mut self.lower, Lower::Activity, "Activity")
                 .on_hover_text("Which frequencies were in use, and when");
-            if self.lower == Lower::Activity {
+            ui.selectable_value(&mut self.lower, Lower::Stdc, "Inmarsat-C")
+                .on_hover_text("Messages to ships and EGC broadcasts from Inmarsat-C carriers");
+            if self.lower == Lower::Stdc {
+                ui.separator();
+                self.stdc_panel.bar(ui);
+            } else if self.lower == Lower::Activity {
                 ui.separator();
                 for span in activity::Span::ALL {
                     ui.selectable_value(&mut self.activity_panel.span, span, span.label());
@@ -2211,6 +2293,10 @@ impl App {
                 );
             }
         });
+        if self.lower == Lower::Stdc {
+            self.stdc_panel.show(ui);
+            return;
+        }
         if self.lower == Lower::Activity {
             let now = self.activity_now();
             self.activity_panel.show(ui, &self.activity, now);
@@ -2330,6 +2416,7 @@ fn tag(c: &ChannelStatus) -> (&'static str, Color32) {
         (Kind::C, true) => ("C", GOOD),
         (Kind::P(_), true) => ("P", VFO),
         (Kind::Corr(_), true) => ("corr", TRACE),
+        (Kind::Stdc, true) => ("STD-C", GOOD),
     }
 }
 
@@ -2781,6 +2868,7 @@ pub fn run(args: Vec<String>, mut platform: Platform) -> eframe::Result {
                 lower: Lower::Calls,
                 activity: activity::Activity::new(),
                 activity_panel: activity::Panel::new(),
+                stdc_panel: stdc::StdcPanel::default(),
                 activity_path: None,
                 activity_always: activity_arg.is_some(),
                 file_began: 0.0,

@@ -155,6 +155,38 @@ fn main() {
             println!("{:8.1}s #{} {} | {text}", l.seconds, l.channel, l.title);
         }
     }
+    // Inmarsat-C: each carrier's station and counts, then the messages.
+    for c in channels.iter().filter(|c| c.stdc.is_some()) {
+        let i = c.stdc.as_ref().unwrap();
+        println!(
+            "  STD-C #{} {} · {} · frame {} ({} UTC) · {} missed · packets {} good, {} no checksum, {} bad · messages {} ({} EGC), {} open",
+            c.id,
+            i.station.as_deref().unwrap_or("station not named yet"),
+            i.region.as_deref().unwrap_or("?"),
+            i.frame_number.map_or("-".into(), |n| n.to_string()),
+            i.time_utc.as_deref().unwrap_or("-"),
+            i.missed,
+            i.packets_good,
+            i.packets_unsent,
+            i.packets_bad,
+            i.messages,
+            i.egc_messages,
+            i.open
+        );
+    }
+    for m in engine.stdc_after(0) {
+        println!(
+            "  STD-C message {:6.1}s #{} {} | {} | {}",
+            m.seconds,
+            m.channel,
+            if m.whole { "whole" } else { "part" },
+            m.line,
+            m.content
+        );
+        for row in m.body().lines().take(12) {
+            println!("      {row}");
+        }
+    }
     for l in log.iter().filter(|l| l.message).take(12) {
         println!(
             "  {:6.1}s #{} {} {} | {}",

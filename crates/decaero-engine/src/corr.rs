@@ -20,6 +20,8 @@ use std::sync::{Arc, Mutex};
 /// Line strengths (amplitude over the median) that name a correction carrier.
 const CARRIER_LINE: f32 = 8.0;
 const CLOCK_LINE: f32 = 4.0;
+/// The clock line that will do at 1200 Bd when Inmarsat-C is looked for.
+const STDC_CLOCK_LINE: f32 = 2.2;
 
 /// Look for a correction carrier in the blocks a worker kept while it
 /// searched for Aero. `offset_hz` is where the worker was put, `width_hz`
@@ -55,8 +57,17 @@ pub(crate) fn find(
     for b in kept {
         ddc.process(b, &mut wide);
     }
-    acquire::find_bpsk(&wide, ddc.out_rate(), &rates, search_hz.min(2000.0))
-        .filter(|f| f.carrier_strength >= CARRIER_LINE && f.clock_strength >= CLOCK_LINE)
+    acquire::find_bpsk(&wide, ddc.out_rate(), &rates, search_hz.min(2000.0)).filter(|f| {
+        // A 1200 Bd carrier may be Inmarsat-C, whose unique word then says
+        // yes or no in 6 s (`stdc.rs`): a weaker clock line is let through
+        // (a made TDM at Es/N0 3 dB gave 3.6, at 2 dB 2.4).
+        let clock = if cfg!(feature = "stdc") && (f.symbol_rate - 1200.0).abs() < 5.0 {
+            STDC_CLOCK_LINE
+        } else {
+            CLOCK_LINE
+        };
+        f.carrier_strength >= CARRIER_LINE && f.clock_strength >= clock
+    })
 }
 
 /// The kind a correction carrier is shown as: its symbol rate, whole.
@@ -86,6 +97,9 @@ pub(crate) struct CorrRunning {
     confirmed: bool,
     deadline: f64,
     gave_up: bool,
+    /// A 1200 Bd carrier may be Inmarsat-C: its unique word is looked for
+    /// in the same soft symbols (`crate::stdc`).
+    stdc: Option<crate::stdc::Tracker>,
 }
 
 pub(crate) fn start(
@@ -136,6 +150,7 @@ pub(crate) fn start(
         stream_locked: false,
         corrected: 0,
         seen: HashMap::new(),
+        stdc: ((found.symbol_rate - 1200.0).abs() < 5.0).then(crate::stdc::Tracker::new),
     }
 }
 
@@ -149,6 +164,14 @@ fn clock(s: f64) -> String {
 }
 
 impl CorrRunning {
+    /// The worker is about to stop: an Inmarsat-C carrier's last part frame
+    /// and its open messages are given out.
+    pub(crate) fn finish(&mut self, seconds: f64, id: ChannelId, events: &Sender<Event>) {
+        if let Some(t) = self.stdc.as_mut() {
+            t.finish(seconds, id, events);
+        }
+    }
+
     /// No frame and no code lock came in time: not a correction carrier.
     pub(crate) fn gave_up(&self) -> bool {
         self.gave_up
@@ -175,7 +198,22 @@ impl CorrRunning {
         let mut header: Option<(u16, u8, String)> = None;
         let locked;
         let mut totals = None;
-        if let Some(dec) = self.framed.as_mut() {
+        // Inmarsat-C first: once its unique word is found the carrier is
+        // that, and the stream check is not run.
+        let pushed = self
+            .stdc
+            .as_mut()
+            .map(|t| t.push(soft, seconds, id, events));
+        let stdc = self.stdc.as_ref().filter(|t| t.found());
+        if let (Some(t), Some(p)) = (stdc, pushed) {
+            self.kind = Kind::Stdc;
+            self.confirmed = true;
+            errors = p.errors;
+            bits = p.symbols;
+            new_frames = p.frames;
+            self.pieces_locked += p.frames;
+            locked = t.locked();
+        } else if let Some(dec) = self.framed.as_mut() {
             let mut frames = Vec::new();
             dec.push(soft, &mut frames);
             for f in &frames {
@@ -232,9 +270,12 @@ impl CorrRunning {
             self.corrected += u64::from(errors);
         }
 
+        // The look for Inmarsat-C's unique word takes 6 s of symbols: the
+        // carrier is not given up before it has ended.
+        let looking = self.stdc.as_ref().is_some_and(|t| t.looking());
         if new_frames > 0 {
             self.confirmed = true;
-        } else if !self.confirmed && seconds > self.deadline {
+        } else if !self.confirmed && !looking && seconds > self.deadline {
             self.gave_up = true;
         }
         let ds = self.demod.status();
@@ -260,6 +301,15 @@ impl CorrRunning {
             s.frames = self.pieces_locked;
         }
         s.corrected_bits = self.corrected;
+        if let Some(t) = self.stdc.as_ref().filter(|t| t.found()) {
+            let info = t.info();
+            if s.stdc.as_ref() != Some(info) {
+                s.stdc = Some(info.clone());
+            }
+            if let Some(st) = &info.station {
+                s.last_unit.clone_from(st);
+            }
+        }
         if let Some((cid, field, payload)) = header {
             s.corr_id = Some(cid);
             s.corr_field = Some(field);

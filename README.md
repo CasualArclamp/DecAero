@@ -32,6 +32,11 @@ written in Rust. Receive only.
   and 1200 symbols/s) are found too. Their payload is encrypted, so only what
   is in the clear is shown: lock, the frame's ID and header bits, signal and
   FEC figures.
+- Inmarsat-C (STD-C) carriers: the NCS common channel and the LES TDMs,
+  1200 symbols/s BPSK. DecAero finds them by their unique word. It shows
+  the station, the packets, the messages to ships and the EGC broadcasts
+  (SafetyNET, FleetNET) in the Inmarsat-C tab. The frame and message code
+  is DecSAT's.
 
 **Voice**
 - Voice follow: when a ground station assigns a voice channel, a decoder is
