@@ -801,6 +801,7 @@ impl App {
             ui.add(egui::Label::new(RichText::new(part).color(DIM).size(11.5)).wrap());
         }
         note(ui, build_name());
+        ui.toggle_value(&mut self.about_open, "About");
     }
 
     /// The on-screen keys, while a box is being filled in.

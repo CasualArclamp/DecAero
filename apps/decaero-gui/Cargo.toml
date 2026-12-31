@@ -34,14 +34,14 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 [target.'cfg(not(target_os = "android"))'.dependencies]
 decaero-radio = { path = "../../crates/decaero-radio" }
 # The glow (OpenGL) renderer, as DecSAT: plenty for 2-D and a smaller exe.
-eframe = { version = "0.36.2", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+eframe = { version = "0.36.2", default-features = false, features = ["default_fonts", "glow", "links", "x11", "wayland"] }
 rfd = "0.17.2"
 
 # Android (started by apps/decaero-android): the radios a phone can drive
 # over USB, and a native activity for a window.
 [target.'cfg(target_os = "android")'.dependencies]
 decaero-radio = { path = "../../crates/decaero-radio", default-features = false, features = ["airspy", "rtl"] }
-eframe = { version = "0.36.2", default-features = false, features = ["default_fonts", "glow", "android-native-activity"] }
+eframe = { version = "0.36.2", default-features = false, features = ["default_fonts", "glow", "links", "android-native-activity"] }
 # Only for the type of the handle Android gives a native program (the same
 # winit eframe uses).
 winit = { version = "0.30", default-features = false, features = ["android-native-activity"] }
