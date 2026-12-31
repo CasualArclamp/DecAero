@@ -12,6 +12,7 @@
 //!
 //! `decaero-gui [--no-follow] [--noisy-osc] [--touch [--panel chan|log|planes|calls|input|more] [--keys]] [--size WxH] [FILE.wav | --net URL [--rate HZ] [--iq int8|uint8|int16|float32] [--password PW] | --radio hackrf|airspy|pluto|sdrplay|fobos|rtl|uhd [--rate HZ] [--bias-tee]] [--center MHZ] [--fast] [--screenshot OUT.png --after SECS [--step SECS:HZ] [--record-iq OUT.wav]] [--select HZ] [--view LO_HZ:HI_HZ] [--follow-range LO_HZ:HI_HZ] [--add HZ:WIDTH] [--out-dir DIR] [--activity FILE] [--prefs FILE | --no-prefs]`
 
+mod about;
 mod acarslog;
 mod activity;
 mod aircraft;
@@ -151,6 +152,8 @@ struct App {
     feeds: FeedOptions,
     feeds_edit: FeedOptions,
     feeds_open: bool,
+    /// The About window is open.
+    about_open: bool,
     select_hz: Option<f64>,
     tab: Tab,
     center_text: String,
@@ -1330,8 +1333,11 @@ impl App {
         self.feeds_open = open;
     }
 
-    fn status_bar(&self, ui: &mut Ui) {
+    fn status_bar(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
+            ui.toggle_value(&mut self.about_open, "About")
+                .on_hover_text("The version, GitHub and donations");
+            ui.separator();
             for part in self.status_parts() {
                 ui.label(RichText::new(part).color(DIM));
                 ui.separator();
@@ -2596,6 +2602,7 @@ impl eframe::App for App {
         if let Some(path) = dropped.first() {
             self.open(path);
         }
+        about::window(ui.ctx(), &mut self.about_open);
         if self.touch {
             self.ui_touch(ui);
             return;
@@ -2658,6 +2665,7 @@ pub fn run(args: Vec<String>, mut platform: Platform) -> eframe::Result {
     let mut no_follow = false;
     let mut panel = None;
     let mut keys = false;
+    let mut about_open = false;
     let mut file = None;
     let mut center_text = String::new();
     let mut fast = false;
@@ -2694,6 +2702,7 @@ pub fn run(args: Vec<String>, mut platform: Platform) -> eframe::Result {
             // open, or the keys up.
             "--panel" => panel = args.next().as_deref().and_then(touch::Panel::parse),
             "--keys" => keys = true,
+            "--about" => about_open = true,
             // The window's size in points, for trying a phone's layout.
             "--size" => {
                 size = args.next().and_then(|v| {
@@ -2797,6 +2806,7 @@ pub fn run(args: Vec<String>, mut platform: Platform) -> eframe::Result {
                 feeds_edit: feeds.clone(),
                 feeds,
                 feeds_open: false,
+                about_open,
                 select_hz,
                 tab: Tab::Messages,
                 center_text,
